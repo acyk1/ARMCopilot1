@@ -38,7 +38,7 @@ If the knowledge base cannot back an answer with a verbatim quote, the assistant
 - a **chat** box for free questions, answered with citations, with a low-confidence warning when the clauses do not fully settle the question.
 
 See `PANEL.md` for details.
-
+ 
 ## How it works
 
 ```
