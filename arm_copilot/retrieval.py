@@ -1,5 +1,9 @@
-"""Retrievers: a Supabase/pgvector retriever for production and a keyword (BM25) retriever
-that needs no network, used for offline tests and as a sanity-check baseline."""
+"""Retrievers and the `search_policy_kb` function tool.
+
+Provides a Supabase/pgvector retriever for production, a keyword (BM25) retriever that needs no
+network for offline tests, and the explicit `search_policy_kb` tool wrapper without hardcoded
+cross-category fallbacks.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ from typing import Any, Optional, Protocol
 
 from .config import Settings
 from .kb import Chunk
+from .schemas import SEARCH_POLICY_KB_TOOL_SCHEMA, SearchPolicyKBArgs
 
 
 @dataclass(frozen=True)
@@ -113,8 +118,7 @@ class SupabaseRetriever:
             self._client = create_client(self._settings.supabase_url, self._settings.supabase_service_key)
         return self._client
 
-    def search(self, query: str, category: Optional[str], k: int) -> list[ScoredChunk]:
-        vector = self._get_embedder().embed_query(query)
+    def _rpc(self, vector: list[float], k: int, category: Optional[str]) -> list[ScoredChunk]:
         resp = (
             self._get_client()
             .rpc("match_chunks", {"query_embedding": vector, "match_count": k, "filter_category": category})
@@ -126,3 +130,59 @@ class SupabaseRetriever:
             if sim >= self._settings.min_similarity:
                 out.append(ScoredChunk(Chunk.from_row(row), sim))
         return out
+
+    def search(self, query: str, category: Optional[str], k: int) -> list[ScoredChunk]:
+        vector = self._get_embedder().embed_query(query)
+        return self._rpc(vector, k, category)
+
+
+# --------------------------------------------------------------------------------------
+# Native Function Tool: search_policy_kb
+# --------------------------------------------------------------------------------------
+
+
+def format_clauses(chunks: list[ScoredChunk]) -> str:
+    blocks = []
+    for sc in chunks:
+        c = sc.chunk
+        blocks.append(
+            f"[chunk_id: {c.chunk_id}] {c.doc_id} v{c.version} (effective {c.effective_date}) - "
+            f"{c.clause_id} {c.clause_title}\n{c.content}"
+        )
+    return "\n\n---\n\n".join(blocks)
+
+
+def execute_search_policy_kb(
+    retriever: Retriever,
+    query: str,
+    category: Optional[str] = None,
+    top_k: int = 8,
+) -> tuple[str, list[ScoredChunk]]:
+    """Run `search_policy_kb` and return (observation_text, scored_chunks) without silent fallbacks."""
+    parsed = SearchPolicyKBArgs(query=query, category=category)  # type: ignore[arg-type]
+    found = retriever.search(parsed.query, parsed.category, top_k)
+    if not found:
+        scope = f"category='{parsed.category}'" if parsed.category else "all categories"
+        msg = (
+            f"No policy clauses matched query='{parsed.query}' in {scope}. "
+            "Reflect on whether to reformulate with simpler domain terms, try a related category, "
+            "or omit `category` to search across all policy areas."
+        )
+        return msg, []
+    return format_clauses(found), found
+
+
+def make_search_policy_kb_tool(retriever: Retriever, top_k: int = 8) -> Any:
+    """Wrap `search_policy_kb` as a LangChain StructuredTool for LangGraph's ToolNode."""
+    from langchain_core.tools import StructuredTool
+
+    def _run(query: str, category: Optional[str] = None) -> tuple[str, list[ScoredChunk]]:
+        return execute_search_policy_kb(retriever, query=query, category=category, top_k=top_k)
+
+    return StructuredTool.from_function(
+        func=_run,
+        name="search_policy_kb",
+        description=SEARCH_POLICY_KB_TOOL_SCHEMA["function"]["description"],
+        args_schema=SearchPolicyKBArgs,
+        response_format="content_and_artifact",
+    )

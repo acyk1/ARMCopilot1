@@ -3,7 +3,12 @@ from types import SimpleNamespace
 
 from arm_copilot.config import Settings
 from arm_copilot.kb import load_chunks
-from arm_copilot.retrieval import KeywordRetriever, SupabaseRetriever
+from arm_copilot.retrieval import (
+    KeywordRetriever,
+    SupabaseRetriever,
+    execute_search_policy_kb,
+)
+from arm_copilot.schemas import SEARCH_POLICY_KB_TOOL_SCHEMA, SearchPolicyKBArgs
 from scripts.ingest import rows_for_upsert
 
 CHUNKS = load_chunks(Settings().kb_dir)
@@ -66,6 +71,44 @@ class SupabaseRetrieverTests(unittest.TestCase):
     def test_empty_result(self):
         r = SupabaseRetriever(Settings(), embedder=FakeEmbedder(), client=FakeClient([]))
         self.assertEqual(r.search("x", None, 5), [])
+
+    def test_does_not_silently_pad_cross_category_clauses(self):
+        """Category broadening is left to the autonomous agent rather than hardcoded Python fallback."""
+        cut = [c for c in CHUNKS if c.category == "cutoff_times"]
+        client = FakeClient([row(cut[0], 0.7)])
+        r = SupabaseRetriever(Settings(min_similarity=0.30), embedder=FakeEmbedder(), client=client)
+        ids = [s.chunk.chunk_id for s in r.search("q", "cutoff_times", 5)]
+        self.assertEqual(ids, [cut[0].chunk_id])
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(client.calls[0][1]["filter_category"], "cutoff_times")
+
+
+class SearchPolicyKBToolTests(unittest.TestCase):
+    def setUp(self):
+        self.r = KeywordRetriever(CHUNKS)
+
+    def test_tool_schema_exposes_query_and_optional_category(self):
+        fn = SEARCH_POLICY_KB_TOOL_SCHEMA["function"]
+        self.assertEqual(fn["name"], "search_policy_kb")
+        self.assertEqual(fn["parameters"]["required"], ["query"])
+        self.assertIn("query", fn["parameters"]["properties"])
+        self.assertIn("category", fn["parameters"]["properties"])
+
+    def test_args_validation_normalizes_all_or_empty_category(self):
+        self.assertIsNone(SearchPolicyKBArgs(query="USD cutoff", category="all").category)
+        self.assertIsNone(SearchPolicyKBArgs(query="USD cutoff", category="").category)
+        self.assertEqual(SearchPolicyKBArgs(query="USD cutoff", category="cutoff_times").category, "cutoff_times")
+
+    def test_execute_returns_formatted_clauses_and_artifacts(self):
+        obs, found = execute_search_policy_kb(self.r, query="USD time deposit same-day cutoff", category="cutoff_times", top_k=3)
+        self.assertTrue(found)
+        self.assertIn("[chunk_id: OPS-CUT-001#1.2]", obs)
+
+    def test_execute_zero_hits_returns_reflection_prompt(self):
+        obs, found = execute_search_policy_kb(self.r, query="zzzz qqqq", category="pricing_tiers", top_k=3)
+        self.assertEqual(found, [])
+        self.assertIn("No policy clauses matched", obs)
+        self.assertIn("reformulate", obs.lower())
 
 
 class IngestTests(unittest.TestCase):

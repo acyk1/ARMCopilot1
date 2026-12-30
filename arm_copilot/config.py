@@ -53,12 +53,12 @@ class Settings:
     supabase_service_key: str = ""
 
     # Retrieval
-    top_k: int = 5
+    top_k: int = 8
     min_similarity: float = 0.30  # cosine similarity; tune with the 30-question set in November
 
     # Hard limits that keep cost and behaviour predictable
     max_answer_attempts: int = 2   # answer + at most one retry after a failed citation check
-    recursion_limit: int = 12      # absolute cap on graph steps per question
+    recursion_limit: int = 16      # absolute cap on graph steps per question
     max_question_chars: int = 800  # longer inputs are refused before any model call
     max_answer_tokens: int = 900
 
