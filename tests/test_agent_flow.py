@@ -103,6 +103,11 @@ class AgentFlowTests(unittest.TestCase):
         self.assertFalse(any("get_client_profile" in line for line in resp.trace))
         self.assertFalse(any(agent.profile_tool_availability))
 
+    def test_on_event_none_preserves_the_agent_result(self):
+        default = make(Recorder([search_turn(), submit_turn(good_card())])).ask(QUESTION)
+        with_none = make(Recorder([search_turn(), submit_turn(good_card())])).ask(QUESTION, on_event=None)
+        self.assertEqual(with_none.model_dump(), default.model_dump())
+
     def test_profile_context_is_traced_only_when_the_agent_calls_the_tool(self):
         card = good_card(client_context_used=[ClientContextItem(field="tier", value="A")])
         agent = Recorder([profile_turn(), search_turn(), submit_turn(card)])
