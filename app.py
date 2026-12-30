@@ -132,6 +132,29 @@ def agent_step_events(trace: list[str]) -> list[str]:
     return events
 
 
+def response_to_plain_text(question: str, resp) -> str:
+    """Create a citation-preserving text export without trace or client-profile data."""
+    status = resp.status.replace("_", " ").title()
+    lines = ["ARM Copilot response", "Fictional data only.", f"Question: {question}", f"Status: {status}"]
+
+    if resp.status != "answered" or resp.card is None:
+        if resp.message:
+            lines.append(f"Message: {resp.message}")
+        if resp.status == "escalated" and resp.sources:
+            lines.append("Clauses to read:")
+            lines.extend(f"- {source.chunk_id}" for source in resp.sources)
+        return "\n".join(lines)
+
+    card = resp.card
+    if card.headline:
+        lines.append(f"Headline: {card.headline}")
+    for point in card.points:
+        lines.append(f"- {point.text}")
+        for citation in point.citations:
+            lines.append(f"  [{citation.chunk_id}] \"{citation.quote}\"")
+    return "\n".join(lines)
+
+
 def show_response(resp) -> None:
     """Render an agent response (an AnswerCard, or an escalation message) with its citations."""
     if resp.status == "answered" and resp.card is not None:
@@ -225,12 +248,21 @@ if True:
     include_ctx = st.checkbox("Include the selected client tier, product and currency in my question", value=True)
     if "messages" not in st.session_state:
         st.session_state.messages = []
-    for m in st.session_state.messages:
+    question_for_response = ""
+    for message_index, m in enumerate(st.session_state.messages):
         with st.chat_message(m["role"]):
             if m["role"] == "user":
-                st.markdown(m["content"])
+                question_for_response = m["content"]
+                st.markdown(question_for_response)
             else:
                 show_response(m["response"])
+                st.download_button(
+                    "Download answer (.txt)",
+                    data=response_to_plain_text(question_for_response, m["response"]),
+                    file_name="arm-copilot-answer.txt",
+                    mime="text/plain",
+                    key=f"download_answer_{message_index}",
+                )
     typed_question = st.chat_input("Ask about cutoff times, pricing, overdraft rates, authentication, payments or pre-trade steps")
     q = typed_question or st.session_state.pop("preset_question", None)
     if q:
@@ -247,7 +279,15 @@ if True:
                 with st.spinner("Checking the knowledge base..."):
                     resp = get_agent().ask(question, client_id=client_id)
                 show_response(resp)
+                assistant_message_index = len(st.session_state.messages)
                 st.session_state.messages.append({"role": "assistant", "response": resp})
+                st.download_button(
+                    "Download answer (.txt)",
+                    data=response_to_plain_text(q, resp),
+                    file_name="arm-copilot-answer.txt",
+                    mime="text/plain",
+                    key=f"download_answer_{assistant_message_index}",
+                )
             except Exception as exc:  # show a friendly message, never keys or tracebacks
                 st.error("Sorry, the assistant could not answer just now. Check your keys and connection in `.env`, then try again.")
                 st.caption(f"Technical note: {type(exc).__name__}")
