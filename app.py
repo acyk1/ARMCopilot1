@@ -29,6 +29,14 @@ TONE_COLOURS = {
     "blocked": ("#7f1d1d", "#fecaca"),
 }
 
+PRESET_QUESTIONS = (
+    "What is the USD same-day cutoff for a time deposit?",
+    "What standard EUR/USD FX spread applies to the selected client's tier?",
+    "Can the selected client place a fund order? Check their risk profile status.",
+    "What is the cutoff time for crypto withdrawals?",
+    "What is the selected client's source of wealth?",
+)
+
 st.markdown(
     """
 <style>
@@ -189,6 +197,11 @@ with st.sidebar:
     half_day = st.checkbox("Half-day trading day", disabled=product not in ("time_deposit", "loan"))
     severe = st.checkbox("Typhoon No. 8 / Black Rainstorm at 09:00 HKT", disabled=product not in ("time_deposit", "loan"))
     st.divider()
+    st.subheader("Try a question")
+    for index, preset in enumerate(PRESET_QUESTIONS):
+        if st.button(preset, key=f"preset_question_{index}", use_container_width=True):
+            st.session_state["preset_question"] = preset
+    st.divider()
     st.caption("Fictional prototype. No real client or bank data. Ticks are not saved and are not a compliance record.")
 
 client = clients[client_id]
@@ -218,7 +231,8 @@ if True:
                 st.markdown(m["content"])
             else:
                 show_response(m["response"])
-    q = st.chat_input("Ask about cutoff times, pricing, overdraft rates, authentication, payments or pre-trade steps")
+    typed_question = st.chat_input("Ask about cutoff times, pricing, overdraft rates, authentication, payments or pre-trade steps")
+    q = typed_question or st.session_state.pop("preset_question", None)
     if q:
         st.session_state.messages.append({"role": "user", "content": q})
         with st.chat_message("user"):
