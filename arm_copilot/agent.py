@@ -509,9 +509,14 @@ class RecursionLimitExceeded(RuntimeError):
     pass
 
 
-def run_sequential(deps: Deps, initial: AgentState) -> AgentState:
-    """Run the ReAct + CitationGuard nodes and routing rules in a plain loop (no LangGraph)."""
+def run_sequential(
+    deps: Deps,
+    initial: AgentState,
+    on_event: Optional[Callable[[str], None]] = None,
+) -> AgentState:
+    """Run the ReAct + CitationGuard nodes and optionally emit newly recorded trace lines."""
     state: AgentState = dict(initial)  # type: ignore[assignment]
+    emitted_trace_lines = 0
     nodes = {
         "agent": lambda s: agent_node(s, deps),
         "tools": lambda s: tools_node(s, deps),
@@ -530,6 +535,11 @@ def run_sequential(deps: Deps, initial: AgentState) -> AgentState:
         if steps > deps.settings.recursion_limit:
             raise RecursionLimitExceeded(f"More than {deps.settings.recursion_limit} steps")
         state.update(nodes[node](state))  # type: ignore[typeddict-item]
+        if on_event:
+            trace = state.get("trace", [])
+            for line in trace[emitted_trace_lines:]:
+                on_event(line)
+            emitted_trace_lines = len(trace)
         node = nxt[node](state)
     return state
 
@@ -578,7 +588,13 @@ class AgentRunner:
         self.engine = engine
         self._graph = build_graph(deps) if engine == "langgraph" else None
 
-    def ask(self, question: str, *, client_id: Optional[str] = None) -> FinalResponse:
+    def ask(
+        self,
+        question: str,
+        *,
+        client_id: Optional[str] = None,
+        on_event: Optional[Callable[[str], None]] = None,
+    ) -> FinalResponse:
         initial: AgentState = {
             "question": question,
             "selected_client_id": client_id,
@@ -590,16 +606,35 @@ class AgentRunner:
         }
         try:
             if self._graph is not None:
-                final = self._graph.invoke(initial, config={"recursion_limit": self.deps.settings.recursion_limit})
+                if on_event is None:
+                    final = self._graph.invoke(initial, config={"recursion_limit": self.deps.settings.recursion_limit})
+                else:
+                    emitted_trace_lines = 0
+                    final = None
+                    for state in self._graph.stream(
+                        initial,
+                        config={"recursion_limit": self.deps.settings.recursion_limit},
+                        stream_mode="values",
+                    ):
+                        trace = state.get("trace", [])
+                        for line in trace[emitted_trace_lines:]:
+                            on_event(line)
+                        emitted_trace_lines = len(trace)
+                        final = state
+                    if final is None:
+                        raise RuntimeError("Agent graph returned no state.")
             else:
-                final = run_sequential(self.deps, initial)
+                final = run_sequential(self.deps, initial, on_event=on_event)
         except Exception as exc:
             if isinstance(exc, RecursionLimitExceeded) or type(exc).__name__ == "GraphRecursionError":
+                line = "stopped: step limit reached"
+                if on_event:
+                    on_event(line)
                 return FinalResponse(
                     status="escalated",
                     message="This took too many steps, so I stopped. Please check with your Desk Head.",
                     flags=["escalated"],
-                    trace=["stopped: step limit reached"],
+                    trace=[line],
                 )
             raise
         return final["response"]

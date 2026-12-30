@@ -63,7 +63,7 @@ def get_clients():
 
 
 @st.cache_resource
-def get_agent():
+def get_agent(cache_version: str):
     from arm_copilot.factory import create_agent  # imported here so the panel opens even if keys are missing
 
     return create_agent(Settings.from_env())
@@ -132,6 +132,41 @@ def agent_step_events(trace: list[str]) -> list[str]:
     return events
 
 
+def progress_line(trace_line: str) -> str | None:
+    """Turn selected factual trace events into safe, visitor-facing progress text."""
+    search_call = re.fullmatch(
+        r"agent: call search_policy_kb\(query=.*?, category=(?P<category>.+?)\)(?:, .*|)", trace_line
+    )
+    if search_call:
+        category = search_call.group("category").strip("'")
+        return f"Searching policy: {category if category not in {'None', 'null'} else 'all policy areas'}"
+    if trace_line == "agent: call get_client_profile()":
+        return "Retrieving selected client profile"
+    search_result = re.fullmatch(r"tool\[search_policy_kb\]: .* -> (?P<count>\d+) clauses:.*", trace_line)
+    if search_result:
+        count = int(search_result.group("count"))
+        return f"Found {count} {'clause' if count == 1 else 'clauses'}"
+    if trace_line.startswith("tool[search_policy_kb]:") and " failed (" in trace_line:
+        return "Policy search failed"
+    if trace_line.startswith("tool[get_client_profile]: retrieved fields:"):
+        return "Retrieved selected client profile"
+    if trace_line == "tool[get_client_profile]: profile not found":
+        return "Client profile not found"
+    if trace_line.startswith("agent: submit answer card"):
+        return "Checking the answer against quotes"
+    if re.fullmatch(r"validate\[.+\]: passed", trace_line):
+        return "Quote check passed"
+    if trace_line.startswith("validate[") and ": failed (" in trace_line:
+        return "Quote check found issues; retrying"
+    if trace_line == "finalize: answered":
+        return "Answer submitted"
+    if trace_line == "finalize: escalated":
+        return "Escalated to Desk Head"
+    if trace_line == "finalize: out_of_scope":
+        return "Out of scope"
+    return None
+
+
 def response_to_plain_text(question: str, resp) -> str:
     """Create a citation-preserving text export without trace or client-profile data."""
     status = resp.status.replace("_", " ").title()
@@ -153,6 +188,23 @@ def response_to_plain_text(question: str, resp) -> str:
         for citation in point.citations:
             lines.append(f"  [{citation.chunk_id}] \"{citation.quote}\"")
     return "\n".join(lines)
+
+
+def clause_text_for_id(clause_id: str, chunks) -> str | None:
+    """Return existing knowledge-base text for a clause ID, if it is available."""
+    chunk = chunks.get(clause_id)
+    return chunk.content if chunk else None
+
+
+def clause_viewer_entries(sources, chunks) -> list[tuple[str, str | None]]:
+    """Build display entries from cited or escalation source references only."""
+    return [(source.chunk_id, clause_text_for_id(source.chunk_id, chunks)) for source in sources]
+
+
+def clear_conversation() -> None:
+    """Clear chat-only state without changing sidebar selections."""
+    st.session_state.pop("messages", None)
+    st.session_state.pop("preset_question", None)
 
 
 def show_response(resp) -> None:
@@ -192,6 +244,12 @@ def show_response(resp) -> None:
         st.markdown(f"**{label}**")
         for s in resp.sources:
             st.caption(f"`{s.chunk_id}` {s.doc_title} v{s.version} (effective {s.effective_date}): {s.clause_title}")
+    if resp.status == "answered" or (resp.status == "escalated" and resp.sources):
+        with st.expander("View full clauses"):
+            for clause_id, text in clause_viewer_entries(resp.sources, get_chunks()):
+                st.markdown(f"**{clause_id}**")
+                if text is not None:
+                    st.text(text)
     if resp.trace:
         with st.expander("Agent steps"):
             events = agent_step_events(resp.trace)
@@ -224,6 +282,7 @@ with st.sidebar:
     for index, preset in enumerate(PRESET_QUESTIONS):
         if st.button(preset, key=f"preset_question_{index}", use_container_width=True):
             st.session_state["preset_question"] = preset
+    st.button("Clear conversation", on_click=clear_conversation, use_container_width=True)
     st.divider()
     st.caption("Fictional prototype. No real client or bank data. Ticks are not saved and are not a compliance record.")
 
@@ -276,8 +335,19 @@ if True:
             question = f"{q} {ctx}"
         with st.chat_message("assistant"):
             try:
-                with st.spinner("Checking the knowledge base..."):
-                    resp = get_agent().ask(question, client_id=client_id)
+                with st.status("Working on your question", expanded=True) as progress:
+                    def on_event(trace_line: str) -> None:
+                        line = progress_line(trace_line)
+                        if line:
+                            progress.write(line)
+
+                    resp = get_agent("live-progress-v1").ask(question, client_id=client_id, on_event=on_event)
+                    final_label = {
+                        "answered": "Answer submitted",
+                        "escalated": "Escalated to Desk Head",
+                        "out_of_scope": "Out of scope",
+                    }[resp.status]
+                    progress.update(label=final_label, state="complete", expanded=False)
                 show_response(resp)
                 assistant_message_index = len(st.session_state.messages)
                 st.session_state.messages.append({"role": "assistant", "response": resp})
