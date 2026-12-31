@@ -39,6 +39,18 @@ If the knowledge base cannot back an answer with a verbatim quote, the assistant
 
 See `PANEL.md` for details. <!-- TODO: add a screenshot here once the panel has been run with real data -->
 
+## The panel (front end)
+
+`streamlit run app.py` opens a simple panel built for the frontline workflow:
+
+- pick a **client** and a **product** (and currency, value date, amount, half-day or typhoon conditions where relevant);
+- **fact cards** show the relevant numbers (cutoff, spread, fees, margin, approvals), each with its source clause;
+- a **checklist** for the pre-trade and post-trade steps, with strike-through ticks and a "Why this step" quote from the clause (ticks are a visual aid only: they are not saved and are not a compliance record);
+- a **client background** tab (all mock data);
+- a **chat** box for free questions, answered with citations, with a low-confidence warning when the clauses do not fully settle the question.
+
+See `PANEL.md` for details.
+ 
 ## How it works
 
 ```
