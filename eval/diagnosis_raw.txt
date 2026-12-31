@@ -1,0 +1,83 @@
+=== T05: What are the standard prices for a Tier B client for FX, equities, bonds and structured products?
+Route: category=pricing_tiers query='standard prices for Tier B client for FX, equities, bonds and structured products'
+Retrieved: OPS-PRC-002#2.10, OPS-PRC-002#2.5, OPS-PRC-002#2.1, OPS-PRC-002#2.4, OPS-PRC-002#2.3, OPS-PRC-002#2.7, OPS-PRC-002#2.6, OPS-PRC-002#2.2, OPS-LND-003#3.2
+Raw card:
+{
+  "cannot_answer": false,
+  "headline": "Tier B pricing for FX, equities, bonds and structured products",
+  "key_values": [
+    {
+      "label": "FX Major Pairs",
+      "value": "8 bps"
+    },
+    {
+      "label": "FX Other Pairs",
+      "value": "13 bps"
+    },
+    {
+      "label": "HK Equities",
+      "value": "0.20% (min HKD 200)"
+    },
+    {
+      "label": "US Equities",
+      "value": "0.15% (min USD 25)"
+    },
+    {
+      "label": "Bonds",
+      "value": "0.15% of nominal (min USD 100)"
+    }
+  ],
+  "points": [
+    {
+      "text": "For FX, a Tier B client pays 8 bps for major pairs and 13 bps for other pairs, for amounts up to USD 5 million equivalent.",
+      "citations": [
+        {
+          "chunk_id": "OPS-PRC-002#2.4",
+          "quote": "| B | 8 bps | 13 bps |"
+        }
+      ]
+    },
+    {
+      "text": "For Hong Kong listed equities, a Tier B client pays 0.20% with a minimum of HKD 200.",
+      "citations": [
+        {
+          "chunk_id": "OPS-PRC-002#2.5",
+          "quote": "| Hong Kong listed equities | ... | 0.20% (min HKD 200) |"
+        }
+      ]
+    },
+    {
+      "text": "For US listed equities, a Tier B client pays 0.15% with a minimum of USD 25.",
+      "citations": [
+        {
+          "chunk_id": "OPS-PRC-002#2.5",
+          "quote": "| US listed equities | ... | 0.15% (min USD 25) |"
+        }
+      ]
+    },
+    {
+      "text": "For bonds in the secondary market, a Tier B client pays 0.15% of nominal with a minimum of USD 100.",
+      "citations": [
+        {
+          "chunk_id": "OPS-PRC-002#2.5",
+          "quote": "| Bonds, secondary market | ... | 0.15% of nominal (min USD 100) |"
+        }
+      ]
+    },
+    {
+      "text": "For structured products, no separate brokerage is charged, and the margin is built into the terms and disclosed in the term sheet.",
+      "citations": [
+        {
+          "chunk_id": "OPS-PRC-002#2.7",
+          "quote": "no separate brokerage is charged. The dealing margin is built into the terms and disclosed in the term sheet."
+        }
+      ]
+    }
+  ],
+  "exceptions": [],
+  "requires_signoff": false,
+  "signoff_by": null,
+  "confidence": "high",
+  "note": null
+}
+Violations: none
